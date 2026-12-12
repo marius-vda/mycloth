@@ -1,0 +1,77 @@
+import "fake-indexeddb/auto";
+import { describe, expect, it } from "vitest";
+import { createIdbStore } from "../src/data/idbStore";
+import { dominantColor, nearestColorName } from "../src/lib/color";
+import { filterItems, firstFreePin, setPin, topFour } from "../src/lib/filter";
+import type { Item, Outfit } from "../src/types";
+
+const item = (p: Partial<Item>): Item => ({ id: "x", category: "tops", color: "Black", brand: "", seasons: [], image: new Blob(), createdAt: 0, ...p });
+const outfit = (p: Partial<Outfit>): Outfit => ({ id: "o", name: "", items: [], createdAt: 0, updatedAt: 0, ...p });
+
+describe("filterItems", () => {
+  const items = [
+    item({ id: "1", category: "tops", color: "Black", brand: "Uniqlo", subtype: "T-shirt", seasons: ["summer"] }),
+    item({ id: "2", category: "shoes", color: "White", brand: "Nike" }),
+    item({ id: "3", category: "jewelry", subtype: "Ring", color: "Gold", seasons: ["winter"] }),
+  ];
+  const ids = (xs: Item[]) => xs.map((i) => i.id);
+
+  it("filters by category, colour and text", () => {
+    expect(ids(filterItems(items, { category: "shoes" }))).toEqual(["2"]);
+    expect(ids(filterItems(items, { color: "Gold" }))).toEqual(["3"]);
+    expect(ids(filterItems(items, { text: "uniq" }))).toEqual(["1"]);
+    expect(ids(filterItems(items, { text: "ring" }))).toEqual(["3"]);
+  });
+
+  it("treats items without seasons as all-year", () => {
+    expect(ids(filterItems(items, { season: "summer" }))).toEqual(["1", "2"]);
+  });
+});
+
+describe("Top 4 pins", () => {
+  const os = [outfit({ id: "a", pin: 0 }), outfit({ id: "b" }), outfit({ id: "c" })];
+
+  it("replaces whatever held that spot", () => {
+    const next = setPin(os, "b", 0);
+    expect(next.find((o) => o.id === "a")!.pin).toBeUndefined();
+    expect(topFour(next)[0]!.id).toBe("b");
+  });
+
+  it("finds the first free spot and rejects bad positions", () => {
+    expect(firstFreePin(os)).toBe(1);
+    expect(firstFreePin([0, 1, 2, 3].map((p) => outfit({ id: String(p), pin: p })))).toBeUndefined();
+    expect(() => setPin(os, "b", 4)).toThrow();
+  });
+});
+
+describe("colour detection", () => {
+  it("maps RGB to the nearest named colour", () => {
+    expect(nearestColorName(250, 250, 250)).toBe("White");
+    expect(nearestColorName(30, 40, 80)).toBe("Navy");
+    expect(nearestColorName(200, 30, 30)).toBe("Red");
+  });
+
+  it("ignores transparent pixels", () => {
+    const px = new Uint8ClampedArray(4 * 30);
+    for (let i = 0; i < 30; i++) px.set(i < 20 ? [255, 255, 255, 0] : [200, 30, 30, 255], i * 4);
+    expect(dominantColor(px)).toBe("Red");
+  });
+});
+
+describe("IndexedDB store", () => {
+  it("saves items and outfits, and deleting an item removes it from outfits", async () => {
+    const s = createIdbStore("test-" + Math.random());
+    await s.putItem(item({ id: "i1" }));
+    await s.putItem(item({ id: "i2", createdAt: 5 }));
+    await s.putOutfit(outfit({ id: "o1", items: [{ itemId: "i1", slot: "top" }, { itemId: "i2", slot: "top" }] }));
+    expect((await s.listItems()).map((i) => i.id)).toEqual(["i2", "i1"]);
+
+    await s.deleteItem("i1");
+    expect((await s.listItems()).map((i) => i.id)).toEqual(["i2"]);
+    expect((await s.listOutfits())[0].items).toEqual([{ itemId: "i2", slot: "top" }]);
+
+    expect(await s.getProfile()).toEqual({ name: "", bio: "" });
+    await s.putProfile({ name: "Marius", bio: "hi" });
+    expect((await s.getProfile()).name).toBe("Marius");
+  });
+});
