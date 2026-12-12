@@ -57,12 +57,59 @@ export const COLORS: { name: string; hex: string }[] = [
 
 export const SEASONS = ["spring", "summer", "autumn", "winter"] as const;
 
-/** Outfit builder slots: each slot accepts some categories. */
-export const SLOTS: { id: string; label: string; categories: string[]; multi: boolean }[] = [
-  { id: "head", label: "Head", categories: ["hats", "eyewear", "hair"], multi: true },
-  { id: "outer", label: "Outerwear", categories: ["outerwear", "suits"], multi: false },
-  { id: "top", label: "Top", categories: ["tops", "dresses", "sportswear", "suits"], multi: true },
-  { id: "bottom", label: "Bottom", categories: ["bottoms", "sportswear", "suits", "swimwear"], multi: false },
-  { id: "shoes", label: "Shoes & socks", categories: ["shoes", "socks"], multi: true },
-  { id: "extras", label: "Accessories", categories: ["jewelry", "watches", "bags", "belts", "scarves", "gloves", "ties", "underwear", "sleepwear", "other"], multi: true },
+export interface Slot {
+  id: string;
+  label: string;
+  categories: string[];
+  /** If set, only items with one of these sub-types (or no sub-type) fit. */
+  subtypes?: string[];
+  multi: boolean;
+  /** Where it sits on the outfit board, in % of board width/height. */
+  box: { x: number; y: number; w: number; h: number };
+}
+
+/**
+ * Outfit spots, laid out like a flat-lay of a person: head at the top, layers in
+ * the middle, shoes at the bottom and each accessory roughly where it is worn.
+ */
+export const SLOTS: Slot[] = [
+  { id: "hat", label: "Hat", categories: ["hats", "hair"], multi: false, box: { x: 37, y: 0, w: 26, h: 11 } },
+  { id: "earrings", label: "Earrings", categories: ["jewelry"], subtypes: ["Earrings", "Piercing"], multi: false, box: { x: 18, y: 2, w: 16, h: 10 } },
+  { id: "glasses", label: "Glasses", categories: ["eyewear"], multi: false, box: { x: 66, y: 2, w: 18, h: 10 } },
+  { id: "necklace", label: "Necklace", categories: ["jewelry"], subtypes: ["Necklace", "Brooch"], multi: true, box: { x: 39, y: 11.5, w: 22, h: 8 } },
+  { id: "scarf", label: "Scarf / tie", categories: ["scarves", "ties"], multi: false, box: { x: 78, y: 13, w: 21, h: 17 } },
+  { id: "outer", label: "Outerwear", categories: ["outerwear", "suits"], multi: false, box: { x: 1, y: 14, w: 34, h: 36 } },
+  { id: "top", label: "Top / dress", categories: ["tops", "dresses", "sportswear", "suits", "swimwear", "underwear", "sleepwear"], multi: true, box: { x: 35, y: 20, w: 42, h: 32 } },
+  { id: "watch", label: "Watch", categories: ["watches"], multi: false, box: { x: 80, y: 32, w: 18, h: 10 } },
+  { id: "ring", label: "Rings", categories: ["jewelry"], subtypes: ["Ring"], multi: true, box: { x: 80, y: 43, w: 18, h: 8 } },
+  { id: "bracelet", label: "Bracelets", categories: ["jewelry"], subtypes: ["Bracelet", "Anklet"], multi: true, box: { x: 1, y: 51, w: 17, h: 9 } },
+  { id: "belt", label: "Belt", categories: ["belts"], multi: false, box: { x: 37, y: 52.5, w: 38, h: 5 } },
+  { id: "gloves", label: "Gloves", categories: ["gloves"], multi: false, box: { x: 1, y: 61, w: 17, h: 12 } },
+  { id: "bottom", label: "Bottom", categories: ["bottoms", "sportswear", "suits", "swimwear", "underwear", "sleepwear"], multi: false, box: { x: 35, y: 58, w: 42, h: 27 } },
+  { id: "bag", label: "Bag", categories: ["bags"], multi: false, box: { x: 79, y: 54, w: 20, h: 20 } },
+  { id: "socks", label: "Socks", categories: ["socks"], multi: false, box: { x: 18, y: 87, w: 16, h: 13 } },
+  { id: "shoes", label: "Shoes", categories: ["shoes"], multi: false, box: { x: 36, y: 86, w: 40, h: 14 } },
+  { id: "extra", label: "Other", categories: ["jewelry", "other", "ties", "hair", "underwear", "sleepwear"], multi: true, box: { x: 79, y: 77, w: 20, h: 23 } },
 ];
+
+/** Older outfits used broader spots; map them to the new ones. */
+const LEGACY_SLOTS: Record<string, string> = { head: "hat", extras: "extra" };
+export const slotById = (id: string) => SLOTS.find((s) => s.id === (LEGACY_SLOTS[id] ?? id)) ?? SLOTS[SLOTS.length - 1];
+
+export const fitsSlot = (slot: Slot, item: { category: string; subtype?: string }) =>
+  slot.categories.includes(item.category) &&
+  (!slot.subtypes || item.category !== "jewelry" || !item.subtype || slot.subtypes.includes(item.subtype));
+
+/** How to photograph each kind of item so every item looks the same in the app. */
+export const SHOOTING_TIPS: Record<string, string> = {
+  tops: "Lay it flat, front up, sleeves spread out to the sides.",
+  outerwear: "Lay it flat and closed, sleeves spread out to the sides.",
+  suits: "Lay it flat, front up, sleeves spread out to the sides.",
+  sportswear: "Lay it flat, front up, sleeves or legs straight.",
+  dresses: "Lay it flat, front up, straps and sleeves out to the sides.",
+  bottoms: "Lay them flat, front up, legs straight and side by side.",
+  swimwear: "Lay it flat, front up.",
+  shoes: "Shoot one shoe from the side, toe pointing left.",
+  socks: "Lay them flat side by side, toes pointing left.",
+};
+export const DEFAULT_TIP = "Lay it flat on a plain surface that contrasts with the item, shot from straight above.";

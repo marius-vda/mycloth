@@ -1,14 +1,11 @@
 import type { Item, Outfit } from "../types";
-import { BlobImg } from "./ItemImage";
+import { Look } from "./Look";
 
-/** A small collage of an outfit's items. */
+/** An outfit drawn on its standard board, with its name. */
 export function OutfitCard({ outfit, items, onClick }: { outfit: Outfit; items: Map<string, Item>; onClick?: () => void }) {
-  const pics = outfit.items.map((x) => items.get(x.itemId)).filter((i): i is Item => !!i).slice(0, 4);
   return (
     <button className="outfit-card" onClick={onClick}>
-      <div className={`collage n${pics.length}`}>
-        {pics.map((i) => <BlobImg key={i.id} blob={i.image} />)}
-      </div>
+      <Look items={outfit.items} byId={items} />
       <span className="tile-label">{outfit.pin !== undefined ? "★ " : ""}{outfit.name || "Untitled"}</span>
     </button>
   );
