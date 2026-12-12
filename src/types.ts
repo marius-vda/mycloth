@@ -7,6 +7,7 @@ export interface Item {
   /** Optional sub-type id, e.g. "t-shirt" or "ring". */
   subtype?: string;
   color: string;
+  pattern?: string;
   brand: string;
   seasons: Season[];
   /** The photo shown in the app (background removed when that worked). */

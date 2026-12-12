@@ -17,6 +17,8 @@ export function Closet({ items, onAdd, onOpen }: { items: Item[]; onAdd: (files:
         <h1>Closet <span className="muted">{items.length}</span></h1>
       </header>
 
+      <DailyPrompt items={items} onAdd={onAdd} />
+
       {items.length > 0 && (
         <div className="filters">
           <input type="search" placeholder="Search brand or type" value={f.text ?? ""} onChange={(e) => setF({ ...f, text: e.target.value })} />
@@ -79,6 +81,39 @@ export function Closet({ items, onAdd, onOpen }: { items: Item[]; onAdd: (files:
           }}
         />
       </label>
+    </div>
+  );
+}
+
+const DAILY_KEY = "mycloth:dailyDismissed";
+const today = () => new Date().toDateString();
+
+/**
+ * Once a day, ask to add what you're wearing. Your closet fills itself over a
+ * few weeks instead of needing one big session. Hidden once you've added
+ * something today or tapped "Not today".
+ */
+function DailyPrompt({ items, onAdd }: { items: Item[]; onAdd: (files: File[]) => void }) {
+  const [dismissed, setDismissed] = useState(localStorage.getItem(DAILY_KEY) === today());
+  const addedToday = items.some((i) => new Date(i.createdAt).toDateString() === today());
+  if (dismissed || addedToday) return null;
+  return (
+    <div className="daily">
+      <div>
+        <strong>What are you wearing today?</strong>
+        <p className="muted small">Snap today's outfit, one item or all at once. Your closet fills itself in a few weeks.</p>
+      </div>
+      <div className="row">
+        <label className="primary">
+          📸 Add it
+          <input type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => {
+            const files = Array.from(e.target.files ?? []);
+            e.target.value = "";
+            if (files.length) onAdd(files);
+          }} />
+        </label>
+        <button className="link" onClick={() => { localStorage.setItem(DAILY_KEY, today()); setDismissed(true); }}>Not today</button>
+      </div>
     </div>
   );
 }

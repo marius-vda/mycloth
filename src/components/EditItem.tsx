@@ -9,7 +9,7 @@ import { TouchUp } from "./TouchUp";
 export function EditItem({ item, store, brands, onSaved, onClose }: { item: Item; store: Store; brands: string[]; onSaved: () => void; onClose: () => void }) {
   const [image, setImage] = useState(item.image);
   const [touching, setTouching] = useState(false);
-  const [draft, setDraft] = useState<ItemDraft>({ category: item.category, subtype: item.subtype, color: item.color, brand: item.brand, seasons: item.seasons });
+  const [draft, setDraft] = useState<ItemDraft>({ category: item.category, subtype: item.subtype, color: item.color, pattern: item.pattern, brand: item.brand, seasons: item.seasons });
 
   const save = async () => {
     await store.putItem({ ...item, ...draft, image, brand: draft.brand.trim() });

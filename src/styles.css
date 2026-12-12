@@ -110,3 +110,8 @@ main { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
 .touch-wrap { width: 100%; border-radius: 16px; overflow: hidden; display: flex; justify-content: center; }
 .touch-canvas { max-width: 100%; max-height: 58dvh; touch-action: none; display: block; }
 .chip:disabled { opacity: .4; }
+.row { display: flex; gap: 8px; } .grow { flex: 1; }
+.daily { background: var(--card); border-radius: 16px; padding: 14px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--line); }
+.daily p { margin: 4px 0 0; }
+.daily .row { align-items: center; }
+label.primary { cursor: pointer; }

@@ -15,7 +15,7 @@ export function filterItems(items: Item[], f: ItemFilter): Item[] {
       (!f.category || i.category === f.category) &&
       (!f.color || i.color === f.color) &&
       (!f.season || i.seasons.length === 0 || i.seasons.includes(f.season)) &&
-      (!text || `${i.brand} ${i.subtype ?? ""}`.toLowerCase().includes(text)),
+      (!text || `${i.brand} ${i.subtype ?? ""} ${i.pattern ?? ""}`.toLowerCase().includes(text)),
   );
 }
 

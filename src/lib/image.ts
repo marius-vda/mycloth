@@ -1,5 +1,6 @@
 import { dominantColor } from "./color";
 import { alphaBBox } from "./trim";
+import { dilate, findPieces } from "./split";
 
 const MAX_SIDE = 900;
 
@@ -79,4 +80,60 @@ export async function trimCutout(image: Blob): Promise<Blob> {
   out.height = box.h + pad * 2;
   out.getContext("2d")!.drawImage(src, box.x, box.y, box.w, box.h, pad, pad, box.w, box.h);
   return canvasToBlob(out);
+}
+
+/**
+ * Split a cut-out that contains several items into one piece per item.
+ * Returns each piece's cut-out plus the matching crop of the original photo
+ * (same size, so touch-up still works). One item or none: returns [].
+ */
+export async function splitItems(photo: Blob, cutout: Blob): Promise<{ photo: Blob; cutout: Blob }[]> {
+  const cut = await blobToCanvas(cutout);
+  const { width: W, height: H } = cut;
+  // Work on a small copy of the mask: fast, and tiny gaps close up.
+  const scale = Math.min(1, 160 / Math.max(W, H));
+  const w = Math.max(1, Math.round(W * scale)), h = Math.max(1, Math.round(H * scale));
+  const small = document.createElement("canvas");
+  small.width = w;
+  small.height = h;
+  const sctx = small.getContext("2d")!;
+  sctx.drawImage(cut, 0, 0, w, h);
+  const px = sctx.getImageData(0, 0, w, h).data;
+  const mask = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) mask[i] = px[i * 4 + 3] > 100 ? 1 : 0;
+  const labels = new Int32Array(w * h);
+  const pieces = findPieces(dilate(mask, w, h, 1), w, h, Math.max(12, w * h * 0.0025), labels);
+  if (pieces.length < 2) return [];
+
+  const src = await blobToCanvas(photo);
+  const out: { photo: Blob; cutout: Blob }[] = [];
+  for (const p of pieces) {
+    const pad = 3;
+    const x = Math.max(0, Math.floor((p.x - pad) / scale)), y = Math.max(0, Math.floor((p.y - pad) / scale));
+    const x2 = Math.min(W, Math.ceil((p.x + p.w + pad) / scale)), y2 = Math.min(H, Math.ceil((p.y + p.h + pad) / scale));
+    const crop = async (from: HTMLCanvasElement, type: string) => {
+      const c = document.createElement("canvas");
+      c.width = x2 - x;
+      c.height = y2 - y;
+      c.getContext("2d")!.drawImage(from, x, y, c.width, c.height, 0, 0, c.width, c.height);
+      return canvasToBlob(c, type);
+    };
+    // Keep only this piece's pixels, so a neighbouring item inside the box is not included.
+    const only = document.createElement("canvas");
+    only.width = w;
+    only.height = h;
+    const octx = only.getContext("2d")!;
+    const md = octx.createImageData(w, h);
+    for (let i = 0; i < w * h; i++) md.data[i * 4 + 3] = labels[i] === p.label ? 255 : 0;
+    octx.putImageData(md, 0, 0);
+    const isolated = document.createElement("canvas");
+    isolated.width = W;
+    isolated.height = H;
+    const ictx = isolated.getContext("2d")!;
+    ictx.drawImage(cut, 0, 0);
+    ictx.globalCompositeOperation = "destination-in";
+    ictx.drawImage(only, 0, 0, W, H);
+    out.push({ photo: await crop(src, "image/jpeg"), cutout: await crop(isolated, "image/png") });
+  }
+  return out;
 }
