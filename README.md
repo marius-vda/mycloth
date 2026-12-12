@@ -1,4 +1,8 @@
-# mycloth
+# mycloth (clothing.catalog)
+Add all your clothes into a catalog where you can assemble and save items.
+Follow friends and celebrities to explore their closet and outfits.
+Post an outfit of the day to your feed.
+Like, comment and share friends' outfits.
 
 A mobile-first digital closet: snap your clothes (backgrounds removed automatically), tag them in a few taps, build outfits and pin your Top 4 to your profile.
 
