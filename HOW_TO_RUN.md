@@ -36,4 +36,6 @@ On iPhone, open it in Safari and use **Share → Add to Home Screen** for an app
 ## Good to know
 
 - **Background removal** runs inside the browser. The first time, it downloads an AI model (~40 MB, from imgly's CDN), so the first item takes a while; after that it's cached. If it is slow (over 45 s) or fails, the original photo is used and you can keep going.
+- **Auto-tagging** (category, type, pattern, season) uses a free AI model (CLIP, ~90 MB from Hugging Face) that also runs on your phone. Downloaded once, then cached. No account, API key or cost. If it fails, just pick the category yourself.
+- **Several items in one photo**: lay them on a plain surface with a hand's width between them. Items that touch are treated as one; use Touch up to fix.
 - **Your data lives in that one browser.** Clearing Safari/Chrome website data deletes your closet. Data on your laptop and on your phone are separate. Syncing comes with accounts in a later milestone.

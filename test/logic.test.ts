@@ -108,3 +108,38 @@ describe("outfit spots", () => {
     }
   });
 });
+
+import { dilate, findPieces } from "../src/lib/split";
+import { guessSeasons } from "../src/lib/seasons";
+
+describe("one photo, many items", () => {
+  const grid = (rows: string[]) => {
+    const w = rows[0].length, h = rows.length;
+    return { w, h, mask: Uint8Array.from(rows.join("").split(""), (c) => (c === "#" ? 1 : 0)) };
+  };
+  it("finds separate items in reading order and drops crumbs", () => {
+    const { w, h, mask } = grid([
+      "##....###.",
+      "##....###.",
+      "..........",
+      ".#........",
+      "....####..",
+      "....####..",
+    ]);
+    const boxes = findPieces(mask, w, h, 3);
+    expect(boxes.map((b) => [b.x, b.y, b.w, b.h])).toEqual([[0, 0, 2, 2], [6, 0, 3, 2], [4, 4, 4, 2]]);
+  });
+  it("joins parts separated by a one-pixel gap after dilating", () => {
+    const { w, h, mask } = grid(["##.##", "##.##"]);
+    expect(findPieces(mask, w, h, 1)).toHaveLength(2);
+    expect(findPieces(dilate(mask, w, h, 1), w, h, 1)).toHaveLength(1);
+  });
+});
+
+describe("season guess", () => {
+  it("knows warm and cold items", () => {
+    expect(guessSeasons("outerwear", "Coat")).toEqual(["autumn", "winter"]);
+    expect(guessSeasons("bottoms", "Shorts")).toEqual(["spring", "summer"]);
+    expect(guessSeasons("tops", "T-shirt")).toEqual([]);
+  });
+});

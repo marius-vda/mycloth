@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { PATTERNS } from "../lib/autotag";
 import { CATEGORIES, COLORS, SEASONS } from "../taxonomy";
 import type { Season } from "../types";
 
@@ -6,6 +7,7 @@ export interface ItemDraft {
   category: string;
   subtype?: string;
   color: string;
+  pattern?: string;
   brand: string;
   seasons: Season[];
 }
@@ -55,6 +57,13 @@ export function ItemFields({ draft, onChange, brands }: { draft: ItemDraft; onCh
           />
         ))}
         <span className="swatch-name">{draft.color || "Pick one"}</span>
+      </div>
+
+      <label className="field-label">Pattern</label>
+      <div className="chips scroll">
+        {PATTERNS.map((p) => (
+          <button key={p} className={`chip small ${draft.pattern === p ? "on" : ""}`} onClick={() => set({ pattern: draft.pattern === p ? undefined : p })}>{p}</button>
+        ))}
       </div>
 
       <label className="field-label">Brand</label>

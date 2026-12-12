@@ -1,21 +1,35 @@
 import { useEffect, useRef, useState } from "react";
 import type { Store } from "../data/store";
 import { newId } from "../data/store";
-import { guessColor, removeBg, resizePhoto, trimCutout } from "../lib/image";
+import { autoTag } from "../lib/autotag";
+import { guessColor, removeBg, resizePhoto, splitItems, trimCutout } from "../lib/image";
+import { guessSeasons } from "../lib/seasons";
 import { DEFAULT_TIP, SHOOTING_TIPS } from "../taxonomy";
-import { TouchUp } from "./TouchUp";
 import type { Item } from "../types";
 import { BlobImg } from "./ItemImage";
 import { ItemFields, type ItemDraft } from "./ItemForm";
 import { Sheet } from "./Sheet";
+import { TouchUp } from "./TouchUp";
 
 const LAST_KEY = "mycloth:lastDraft";
 
 type BgState = "working" | "done" | "failed";
 
+/** One thing to add: a raw file still to process, or a ready photo (+ cut-out). */
+interface Entry {
+  file?: File;
+  photo?: Blob;
+  cutout?: Blob;
+  bg: BgState;
+  /** Set when this entry is one of several items found in a single photo. */
+  fromGroup?: number;
+}
+
 /**
- * Adds one or more photos in a row. Background removal runs while you tag the
- * item; you can save before it finishes and the cut-out is filled in later.
+ * Adds items one after another. Each photo is cut out; if it shows several
+ * items (laid out with a little space between them) each becomes its own entry.
+ * A free on-device AI fills in category, type, pattern and season; you only fix
+ * mistakes. You can save before the cut-out is ready, it is swapped in later.
  */
 export function AddItems({ files, store, brands, onSaved, onClose }: {
   files: File[];
@@ -24,54 +38,76 @@ export function AddItems({ files, store, brands, onSaved, onClose }: {
   onSaved: () => void;
   onClose: () => void;
 }) {
+  const [queue, setQueue] = useState<Entry[]>(() => files.map((file) => ({ file, bg: "working" })));
   const [index, setIndex] = useState(0);
-  const [photo, setPhoto] = useState<Blob>();
-  const [cutout, setCutout] = useState<Blob>();
-  const [bg, setBg] = useState<BgState>("working");
   const [useOriginal, setUseOriginal] = useState(false);
   const [edited, setEdited] = useState<Blob>();
   const [touching, setTouching] = useState(false);
+  const [tagging, setTagging] = useState(false);
   const [draft, setDraft] = useState<ItemDraft>(() => {
-    // Start from the last used category and season: you often add similar things in a row.
     const last = JSON.parse(localStorage.getItem(LAST_KEY) ?? "{}");
-    return { category: last.category ?? "tops", seasons: last.seasons ?? [], color: "", brand: "" };
+    return { category: last.category ?? "tops", seasons: [], color: "", brand: "" };
   });
-  const colorTouched = useRef(false);
+  // Fields you changed by hand are never overwritten by a guess.
+  const touched = useRef(new Set<string>());
   const pending = useRef<Promise<Blob> | undefined>(undefined);
 
+  const entry = queue[index];
+  const setEntry = (i: number, e: Partial<Entry>) => setQueue((q) => q.map((x, j) => (j === i ? { ...x, ...e } : x)));
+  const guess = (patch: Partial<ItemDraft>) =>
+    setDraft((d) => {
+      const next = { ...d };
+      for (const [k, v] of Object.entries(patch)) if (!touched.current.has(k)) (next as Record<string, unknown>)[k] = v;
+      return next;
+    });
+
+  // Step 1: turn a raw file into a photo + cut-out, splitting group photos.
   useEffect(() => {
+    if (!entry?.file) return;
     let cancelled = false;
-    setPhoto(undefined);
-    setCutout(undefined);
-    setBg("working");
-    setUseOriginal(false);
-    setEdited(undefined);
-    colorTouched.current = false;
+    const i = index;
     (async () => {
-      const resized = await resizePhoto(files[index]);
+      const photo = await resizePhoto(entry.file!);
       if (cancelled) return;
-      setPhoto(resized);
-      guessColor(resized).then((c) => !cancelled && !colorTouched.current && c && setDraft((d) => ({ ...d, color: c })));
-      const job = removeBg(resized);
+      setEntry(i, { photo });
+      const job = removeBg(photo);
       pending.current = job;
-      job.then(
-        async (out) => {
-          if (cancelled) return;
-          setCutout(out);
-          setBg("done");
-          const c = await guessColor(out);
-          if (!cancelled && !colorTouched.current && c) setDraft((d) => ({ ...d, color: c }));
-        },
-        (err) => {
-          console.warn("Background removal failed, keeping the original photo", err);
-          if (!cancelled) setBg("failed");
-        },
-      );
+      try {
+        const cutout = await job;
+        const pieces = await splitItems(photo, cutout);
+        if (cancelled) return;
+        if (pieces.length > 1) {
+          const group = Date.now();
+          setQueue((q) => [...q.slice(0, i), ...pieces.map((p) => ({ ...p, bg: "done" as const, fromGroup: group })), ...q.slice(i + 1)]);
+        } else setEntry(i, { file: undefined, photo, cutout, bg: "done" });
+      } catch (err) {
+        console.warn("Background removal failed, keeping the original photo", err);
+        if (!cancelled) setEntry(i, { file: undefined, photo, bg: "failed" });
+      }
     })();
     return () => {
       cancelled = true;
     };
-  }, [files, index]);
+  }, [index, entry?.file]);
+
+  // Step 2: once the image is ready, guess colour and tags.
+  const ready = entry && !entry.file ? (entry.cutout ?? entry.photo) : undefined;
+  useEffect(() => {
+    if (!ready) return;
+    let cancelled = false;
+    guessColor(ready).then((color) => !cancelled && color && guess({ color }));
+    setTagging(true);
+    autoTag(ready)
+      .then((t) => !cancelled && guess({ category: t.category, subtype: t.subtype, pattern: t.pattern, seasons: guessSeasons(t.category, t.subtype) }))
+      .catch((err) => console.warn("Auto-tagging failed", err))
+      .finally(() => !cancelled && setTagging(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [ready]);
+
+  const photo = entry?.photo;
+  const cutout = entry?.cutout;
 
   const save = async () => {
     if (!photo) return;
@@ -86,23 +122,35 @@ export function AddItems({ files, store, brands, onSaved, onClose }: {
     };
     await store.putItem(item);
     // Saved before the cut-out was ready: swap it in when it arrives.
-    if (!edited && !useOriginal && !cutout && bg === "working" && pending.current) {
+    if (!edited && !useOriginal && entry.bg === "working" && pending.current) {
       pending.current.then(trimCutout).then((out) => store.putItem({ ...item, image: out }).then(onSaved), () => {});
     }
-    localStorage.setItem(LAST_KEY, JSON.stringify({ category: draft.category, seasons: draft.seasons }));
+    localStorage.setItem(LAST_KEY, JSON.stringify({ category: draft.category }));
     onSaved();
-    if (index + 1 < files.length) {
+    if (index + 1 < queue.length) {
       setIndex(index + 1);
-      setDraft((d) => ({ ...d, subtype: undefined, color: "", brand: "" }));
+      setUseOriginal(false);
+      setEdited(undefined);
+      touched.current = new Set();
+      setDraft((d) => ({ ...d, subtype: undefined, pattern: undefined, color: "", brand: "", seasons: [] }));
+    } else onClose();
+  };
+
+  const skip = () => {
+    if (index + 1 < queue.length) {
+      setIndex(index + 1);
+      setEdited(undefined);
+      touched.current = new Set();
     } else onClose();
   };
 
   const shown = edited ?? (useOriginal ? photo : cutout ?? photo);
-  const last = index + 1 >= files.length;
+  const last = index + 1 >= queue.length;
+  const groupSize = entry?.fromGroup ? queue.filter((q) => q.fromGroup === entry.fromGroup).length : 0;
 
   return (
     <Sheet
-      title={files.length > 1 ? `Add item ${index + 1} of ${files.length}` : "Add item"}
+      title={queue.length > 1 ? `Item ${index + 1} of ${queue.length}` : "Add item"}
       onClose={onClose}
       actions={<button className="primary" disabled={!photo} onClick={save}>{last ? "Save" : "Save & next"}</button>}
     >
@@ -110,24 +158,30 @@ export function AddItems({ files, store, brands, onSaved, onClose }: {
         {shown ? <BlobImg blob={shown} /> : <div className="spinner" />}
       </div>
       <div className="bg-status">
-        {bg === "working" && photo && <span className="muted">Removing background… (first time downloads the model, you can save anytime)</span>}
-        {bg === "failed" && !edited && <span className="muted">Couldn't remove the background, the original photo will be used.</span>}
-        {bg === "done" && !edited && (
+        {entry?.bg === "working" && photo && <span className="muted">Cutting out… (the first time downloads the AI, you can save anytime)</span>}
+        {entry?.bg === "failed" && !edited && <span className="muted">Couldn't remove the background, the original photo will be used.</span>}
+        {groupSize > 1 && <span className="muted">Found {groupSize} items in your photo. </span>}
+        {tagging && <span className="muted">Recognising the item… </span>}
+        {entry?.bg === "done" && !edited && !groupSize && (
           <label className="toggle">
             <input type="checkbox" checked={useOriginal} onChange={(e) => setUseOriginal(e.target.checked)} /> Use original photo
           </label>
         )}
         {edited && <span className="muted">Touched up by hand.</span>}
       </div>
-      {photo && bg !== "working" && (
-        <button className="secondary" onClick={() => setTouching(true)}>✏️ Touch up with your finger</button>
+      {photo && entry.bg !== "working" && (
+        <div className="row">
+          <button className="secondary grow" onClick={() => setTouching(true)}>✏️ Touch up</button>
+          {queue.length > 1 && <button className="secondary" onClick={skip}>Skip</button>}
+        </div>
       )}
-      <p className="tip">📸 Tip for {draft.category === "other" ? "items" : "this category"}: {SHOOTING_TIPS[draft.category] ?? DEFAULT_TIP}</p>
+      <p className="tip">📸 Tip: {SHOOTING_TIPS[draft.category] ?? DEFAULT_TIP} Several items at once? Lay them out with a hand's width between them.</p>
       <ItemFields
         draft={draft}
         brands={brands}
         onChange={(d) => {
-          if (d.color !== draft.color) colorTouched.current = true;
+          for (const k of Object.keys(d) as (keyof ItemDraft)[]) if (JSON.stringify(d[k]) !== JSON.stringify(draft[k])) touched.current.add(k);
+          if (d.category !== draft.category) touched.current.add("subtype");
           setDraft(d);
         }}
       />
