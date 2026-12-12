@@ -1,4 +1,5 @@
 import { dominantColor } from "./color";
+import { alphaBBox } from "./trim";
 
 const MAX_SIDE = 900;
 
@@ -47,4 +48,35 @@ export async function guessColor(image: Blob): Promise<string | undefined> {
   const hasAlpha = data.some((v, i) => i % 4 === 3 && v < 200);
   if (hasAlpha) return dominantColor(data);
   return dominantColor(ctx.getImageData(size / 4, size / 4, size / 2, size / 2).data);
+}
+
+export const canvasToBlob = (c: HTMLCanvasElement, type = "image/png") =>
+  new Promise<Blob>((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error("export failed"))), type));
+
+export async function blobToCanvas(blob: Blob): Promise<HTMLCanvasElement> {
+  const bmp = await loadBitmap(blob);
+  const c = document.createElement("canvas");
+  c.width = bmp.width;
+  c.height = bmp.height;
+  c.getContext("2d")!.drawImage(bmp, 0, 0);
+  return c;
+}
+
+/**
+ * Standardise a cut-out: crop away empty transparent space and add a small even
+ * margin, so every item fills its frame the same way in the closet and outfits.
+ * Photos without transparency are returned unchanged.
+ */
+export async function trimCutout(image: Blob): Promise<Blob> {
+  const src = await blobToCanvas(image);
+  const { width: w, height: h } = src;
+  const data = src.getContext("2d")!.getImageData(0, 0, w, h).data;
+  const box = alphaBBox(data, w, h);
+  if (!box || (box.w === w && box.h === h)) return image;
+  const pad = Math.round(Math.max(box.w, box.h) * 0.04);
+  const out = document.createElement("canvas");
+  out.width = box.w + pad * 2;
+  out.height = box.h + pad * 2;
+  out.getContext("2d")!.drawImage(src, box.x, box.y, box.w, box.h, pad, pad, box.w, box.h);
+  return canvasToBlob(out);
 }

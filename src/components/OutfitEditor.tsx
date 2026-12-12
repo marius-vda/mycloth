@@ -2,9 +2,10 @@ import { useMemo, useState } from "react";
 import type { Store } from "../data/store";
 import { newId } from "../data/store";
 import { firstFreePin, setPin } from "../lib/filter";
-import { SLOTS, categoryLabel } from "../taxonomy";
+import { SLOTS, categoryLabel, fitsSlot } from "../taxonomy";
 import type { Item, Outfit } from "../types";
 import { BlobImg } from "./ItemImage";
+import { Look } from "./Look";
 import { Sheet } from "./Sheet";
 
 /** Build an outfit slot by slot: head, outerwear, top, bottom, shoes, accessories. */
@@ -56,32 +57,14 @@ export function OutfitEditor({ outfit, outfits, items, store, onSaved, onClose }
   };
 
   const slot = SLOTS.find((s) => s.id === picking);
-  const options = slot ? items.filter((i) => slot.categories.includes(i.category)) : [];
+  const options = slot ? items.filter((i) => fitsSlot(slot, i)) : [];
 
   return (
     <Sheet title={outfit ? "Edit outfit" : "New outfit"} onClose={onClose} actions={<button className="primary" disabled={chosen.length === 0} onClick={save}>Save</button>}>
       <input value={name} placeholder="Outfit name, e.g. Friday drinks" onChange={(e) => setName(e.target.value)} />
 
-      <div className="slots">
-        {SLOTS.map((s) => {
-          const inSlot = chosen.filter((x) => x.slot === s.id).map((x) => byId.get(x.itemId)).filter((i): i is Item => !!i);
-          return (
-            <div key={s.id} className="slot">
-              <span className="field-label">{s.label}</span>
-              <div className="slot-row">
-                {inSlot.map((i) => (
-                  <button key={i.id} className="slot-item" onClick={() => toggle(s.id, i.id)} title="Tap to remove">
-                    <BlobImg blob={i.image} />
-                  </button>
-                ))}
-                {(s.multi || inSlot.length === 0) && (
-                  <button className="slot-add" onClick={() => setPicking(s.id)}>+</button>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      <Look items={chosen} byId={byId} onTapSlot={setPicking} edit />
+      <p className="muted small center">Tap a spot to add or remove items.</p>
 
       <label className="toggle">
         <input type="checkbox" checked={pinned} onChange={(e) => setPinned(e.target.checked)} /> Pin to my Top 4

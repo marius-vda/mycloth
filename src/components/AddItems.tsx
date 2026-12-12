@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { Store } from "../data/store";
 import { newId } from "../data/store";
-import { guessColor, removeBg, resizePhoto } from "../lib/image";
+import { guessColor, removeBg, resizePhoto, trimCutout } from "../lib/image";
+import { DEFAULT_TIP, SHOOTING_TIPS } from "../taxonomy";
+import { TouchUp } from "./TouchUp";
 import type { Item } from "../types";
 import { BlobImg } from "./ItemImage";
 import { ItemFields, type ItemDraft } from "./ItemForm";
@@ -27,6 +29,8 @@ export function AddItems({ files, store, brands, onSaved, onClose }: {
   const [cutout, setCutout] = useState<Blob>();
   const [bg, setBg] = useState<BgState>("working");
   const [useOriginal, setUseOriginal] = useState(false);
+  const [edited, setEdited] = useState<Blob>();
+  const [touching, setTouching] = useState(false);
   const [draft, setDraft] = useState<ItemDraft>(() => {
     // Start from the last used category and season: you often add similar things in a row.
     const last = JSON.parse(localStorage.getItem(LAST_KEY) ?? "{}");
@@ -41,6 +45,7 @@ export function AddItems({ files, store, brands, onSaved, onClose }: {
     setCutout(undefined);
     setBg("working");
     setUseOriginal(false);
+    setEdited(undefined);
     colorTouched.current = false;
     (async () => {
       const resized = await resizePhoto(files[index]);
@@ -75,13 +80,14 @@ export function AddItems({ files, store, brands, onSaved, onClose }: {
       ...draft,
       color: draft.color || "Multi",
       brand: draft.brand.trim(),
-      image: useOriginal ? photo : cutout ?? photo,
+      image: edited ?? (useOriginal ? photo : cutout ? await trimCutout(cutout) : photo),
+      original: photo,
       createdAt: Date.now(),
     };
     await store.putItem(item);
     // Saved before the cut-out was ready: swap it in when it arrives.
-    if (!useOriginal && !cutout && bg === "working" && pending.current) {
-      pending.current.then((out) => store.putItem({ ...item, image: out }).then(onSaved), () => {});
+    if (!edited && !useOriginal && !cutout && bg === "working" && pending.current) {
+      pending.current.then(trimCutout).then((out) => store.putItem({ ...item, image: out }).then(onSaved), () => {});
     }
     localStorage.setItem(LAST_KEY, JSON.stringify({ category: draft.category, seasons: draft.seasons }));
     onSaved();
@@ -91,7 +97,7 @@ export function AddItems({ files, store, brands, onSaved, onClose }: {
     } else onClose();
   };
 
-  const shown = useOriginal ? photo : cutout ?? photo;
+  const shown = edited ?? (useOriginal ? photo : cutout ?? photo);
   const last = index + 1 >= files.length;
 
   return (
@@ -100,18 +106,23 @@ export function AddItems({ files, store, brands, onSaved, onClose }: {
       onClose={onClose}
       actions={<button className="primary" disabled={!photo} onClick={save}>{last ? "Save" : "Save & next"}</button>}
     >
-      <div className={`preview ${cutout && !useOriginal ? "checker" : ""}`}>
+      <div className={`preview ${edited || (cutout && !useOriginal) ? "checker" : ""}`}>
         {shown ? <BlobImg blob={shown} /> : <div className="spinner" />}
       </div>
       <div className="bg-status">
         {bg === "working" && photo && <span className="muted">Removing background… (first time downloads the model, you can save anytime)</span>}
-        {bg === "failed" && <span className="muted">Couldn't remove the background, the original photo will be used.</span>}
-        {bg === "done" && (
+        {bg === "failed" && !edited && <span className="muted">Couldn't remove the background, the original photo will be used.</span>}
+        {bg === "done" && !edited && (
           <label className="toggle">
             <input type="checkbox" checked={useOriginal} onChange={(e) => setUseOriginal(e.target.checked)} /> Use original photo
           </label>
         )}
+        {edited && <span className="muted">Touched up by hand.</span>}
       </div>
+      {photo && bg !== "working" && (
+        <button className="secondary" onClick={() => setTouching(true)}>✏️ Touch up with your finger</button>
+      )}
+      <p className="tip">📸 Tip for {draft.category === "other" ? "items" : "this category"}: {SHOOTING_TIPS[draft.category] ?? DEFAULT_TIP}</p>
       <ItemFields
         draft={draft}
         brands={brands}
@@ -120,6 +131,17 @@ export function AddItems({ files, store, brands, onSaved, onClose }: {
           setDraft(d);
         }}
       />
+      {touching && photo && (
+        <TouchUp
+          photo={photo}
+          cutout={useOriginal ? undefined : cutout}
+          onClose={() => setTouching(false)}
+          onDone={(b) => {
+            setEdited(b);
+            setTouching(false);
+          }}
+        />
+      )}
     </Sheet>
   );
 }

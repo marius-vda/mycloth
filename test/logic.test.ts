@@ -75,3 +75,36 @@ describe("IndexedDB store", () => {
     expect((await s.getProfile()).name).toBe("Marius");
   });
 });
+
+import { alphaBBox } from "../src/lib/trim";
+import { SLOTS, fitsSlot, slotById } from "../src/taxonomy";
+
+describe("standardising cut-outs", () => {
+  it("finds the visible area of a transparent image", () => {
+    const w = 10, h = 8, px = new Uint8ClampedArray(w * h * 4);
+    for (const [x, y] of [[2, 3], [6, 5]]) px[(y * w + x) * 4 + 3] = 255;
+    expect(alphaBBox(px, w, h)).toEqual({ x: 2, y: 3, w: 5, h: 3 });
+    expect(alphaBBox(new Uint8ClampedArray(16), 2, 2)).toBeUndefined();
+  });
+});
+
+describe("outfit spots", () => {
+  const slot = (id: string) => SLOTS.find((s) => s.id === id)!;
+  it("puts each jewelry type in its own spot", () => {
+    expect(fitsSlot(slot("ring"), { category: "jewelry", subtype: "Ring" })).toBe(true);
+    expect(fitsSlot(slot("ring"), { category: "jewelry", subtype: "Earrings" })).toBe(false);
+    expect(fitsSlot(slot("earrings"), { category: "jewelry" })).toBe(true); // no sub-type: fits any jewelry spot
+    expect(fitsSlot(slot("watch"), { category: "watches" })).toBe(true);
+  });
+  it("maps old outfit spots to new ones", () => {
+    expect(slotById("head").id).toBe("hat");
+    expect(slotById("extras").id).toBe("extra");
+    expect(slotById("unknown").id).toBe("extra");
+  });
+  it("keeps every spot on the board", () => {
+    for (const s of SLOTS) {
+      expect(s.box.x + s.box.w).toBeLessThanOrEqual(100);
+      expect(s.box.y + s.box.h).toBeLessThanOrEqual(100);
+    }
+  });
+});

@@ -11,6 +11,8 @@ export interface Item {
   seasons: Season[];
   /** The photo shown in the app (background removed when that worked). */
   image: Blob;
+  /** The untouched photo, kept so the cut-out can be touched up later. */
+  original?: Blob;
   createdAt: number;
 }
 
